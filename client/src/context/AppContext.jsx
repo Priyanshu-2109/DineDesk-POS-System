@@ -167,6 +167,22 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  const mapOrderFromBackend = (order) => ({
+    id: order._id,
+    tableId: order.table?._id || order.table,
+    items: (order.items || []).map((item, index) => ({
+      id: `${order._id}-${item.menuItem?._id || item.menuItem || index}`,
+      menuItemId: item.menuItem?._id || item.menuItem,
+      name: item.item_name || item.menuItem?.item_name,
+      price: item.price,
+      qty: item.quantity,
+    })),
+    status: order.status === "completed" ? "complete" : "open",
+    createdAt: order.createdAt,
+    orderNumber: order.orderNumber,
+    _id: order._id,
+  });
+
   const openAuthModal = (mode = "login") =>
     setAuthModal({ isOpen: true, mode });
   const closeAuthModal = () => setAuthModal((m) => ({ ...m, isOpen: false }));
@@ -243,8 +259,8 @@ export const AppProvider = ({ children }) => {
                   currentOrderId: null,
                   _id: data.table._id,
                 }
-              : t
-          )
+              : t,
+          ),
         );
       } else {
         // Remove temp table on error
@@ -278,7 +294,7 @@ export const AppProvider = ({ children }) => {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
           },
-        }
+        },
       );
 
       if (!response.ok) {
@@ -335,8 +351,8 @@ export const AppProvider = ({ children }) => {
                   available: data.menuItem.isAvailable,
                   _id: data.menuItem._id,
                 }
-              : m
-          )
+              : m,
+          ),
         );
       } else {
         // Remove temp item on error
@@ -359,8 +375,8 @@ export const AppProvider = ({ children }) => {
     const oldMenu = [...menu];
     setMenu((prev) =>
       prev.map((m) =>
-        m.id === itemId || m._id === itemId ? { ...m, ...updates } : m
-      )
+        m.id === itemId || m._id === itemId ? { ...m, ...updates } : m,
+      ),
     );
 
     if (!token) {
@@ -377,7 +393,7 @@ export const AppProvider = ({ children }) => {
             "Content-Type": "application/json",
           },
           body: JSON.stringify(updates),
-        }
+        },
       );
 
       if (response.ok) {
@@ -395,8 +411,8 @@ export const AppProvider = ({ children }) => {
                   available: data.menuItem.isAvailable,
                   _id: data.menuItem._id,
                 }
-              : m
-          )
+              : m,
+          ),
         );
       } else {
         // Rollback on error
@@ -432,7 +448,7 @@ export const AppProvider = ({ children }) => {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
           },
-        }
+        },
       );
 
       if (!response.ok) {
@@ -481,8 +497,8 @@ export const AppProvider = ({ children }) => {
         prev.map((t) =>
           t.id === tableId
             ? { ...t, status: "occupied", currentOrderId: order.id }
-            : t
-        )
+            : t,
+        ),
       );
 
       return order.id;
@@ -492,10 +508,7 @@ export const AppProvider = ({ children }) => {
     }
   };
 
-  const addItemToOrder = async (orderId, menuItemId) => {
-    const item = menu.find((m) => m.id === menuItemId);
-    if (!item) return;
-
+  const addItemToOrder = async (orderId, menuItemId, quantity = 1) => {
     try {
       const response = await fetch(
         `${API_BASE_URL}/orders/${orderId}/add-item`,
@@ -505,37 +518,20 @@ export const AppProvider = ({ children }) => {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ menuItemId, quantity: 1 }),
-        }
+          body: JSON.stringify({ menuItemId, quantity }),
+        },
       );
 
       if (!response.ok) {
         throw new Error("Failed to add item to order");
       }
 
-      // Update local state optimistically
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === orderId
-            ? {
-                ...o,
-                items: [
-                  ...o.items,
-                  {
-                    id: `${orderId}-${Date.now()}`,
-                    menuItemId,
-                    name: item.name,
-                    price: item.price,
-                    qty: 1,
-                  },
-                ],
-              }
-            : o
-        )
-      );
+      const data = await response.json();
+      const updatedOrder = mapOrderFromBackend(data.order);
 
-      // Refresh orders to get updated data from backend
-      await fetchOrders();
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? updatedOrder : o)),
+      );
     } catch (error) {
       console.error("Error adding item to order:", error);
       throw error;
@@ -544,15 +540,15 @@ export const AppProvider = ({ children }) => {
 
   const markOrderComplete = (orderId) => {
     setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: "complete" } : o))
+      prev.map((o) => (o.id === orderId ? { ...o, status: "complete" } : o)),
     );
     // free the table
     setTables((prev) =>
       prev.map((t) =>
         t.currentOrderId === orderId
           ? { ...t, status: "available", currentOrderId: null }
-          : t
-      )
+          : t,
+      ),
     );
   };
 
@@ -568,7 +564,7 @@ export const AppProvider = ({ children }) => {
               Authorization: `Bearer ${token}`,
               "Content-Type": "application/json",
             },
-          }
+          },
         );
 
         if (!response.ok) {
@@ -606,7 +602,7 @@ export const AppProvider = ({ children }) => {
           };
         }
         return o;
-      })
+      }),
     );
   };
 
@@ -620,13 +616,13 @@ export const AppProvider = ({ children }) => {
           };
         }
         return o;
-      })
+      }),
     );
   };
 
   const getTableOrders = (tableId) => {
     return orders.filter(
-      (order) => order.tableId === tableId && order.status === "open"
+      (order) => order.tableId === tableId && order.status === "open",
     );
   };
 
@@ -635,7 +631,7 @@ export const AppProvider = ({ children }) => {
     if (!order) return 0;
     return order.items.reduce(
       (total, item) => total + item.price * item.qty,
-      0
+      0,
     );
   };
 
@@ -643,7 +639,7 @@ export const AppProvider = ({ children }) => {
     const tableOrders = getTableOrders(tableId);
     return tableOrders.reduce(
       (total, order) => total + getOrderTotal(order.id),
-      0
+      0,
     );
   };
 
@@ -693,7 +689,7 @@ export const AppProvider = ({ children }) => {
       user,
       token,
       loading,
-    ]
+    ],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

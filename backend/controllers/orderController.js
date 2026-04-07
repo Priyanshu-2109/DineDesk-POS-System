@@ -1,9 +1,9 @@
-const { validationResult } = require('express-validator');
-const Order = require('../models/Order');
-const Table = require('../models/Table');
-const MenuItem = require('../models/MenuItem');
-const Restaurant = require('../models/Restaurant');
-const { sendOrderReceipt } = require('../utils/emailService');
+const { validationResult } = require("express-validator");
+const Order = require("../models/Order");
+const Table = require("../models/Table");
+const MenuItem = require("../models/MenuItem");
+const Restaurant = require("../models/Restaurant");
+const { sendOrderReceipt } = require("../utils/emailService");
 
 // @desc    Create a new order for a table
 // @route   POST /api/orders/create
@@ -15,8 +15,8 @@ const createOrder = async (req, res) => {
     if (!errors.isEmpty()) {
       return res.status(400).json({
         success: false,
-        message: 'Validation failed',
-        errors: errors.array()
+        message: "Validation failed",
+        errors: errors.array(),
       });
     }
 
@@ -27,40 +27,42 @@ const createOrder = async (req, res) => {
     if (!restaurant) {
       return res.status(404).json({
         success: false,
-        message: 'Restaurant not found. Please create restaurant information first.'
+        message:
+          "Restaurant not found. Please create restaurant information first.",
       });
     }
 
     // Verify table exists and belongs to user
-    const table = await Table.findOne({ 
-      _id: tableId, 
+    const table = await Table.findOne({
+      _id: tableId,
       owner: req.user._id,
       restaurant: restaurant._id,
-      isActive: true 
+      isActive: true,
     });
 
     if (!table) {
       return res.status(404).json({
         success: false,
-        message: 'Table not found or you do not have permission to create orders for this table'
+        message:
+          "Table not found or you do not have permission to create orders for this table",
       });
     }
 
     // Check if table already has an active order
     const existingOrder = await Order.findOne({
       table: tableId,
-      status: { $in: ['pending', 'confirmed', 'preparing', 'ready', 'served'] }
+      status: { $in: ["pending", "confirmed", "preparing", "ready", "served"] },
     });
 
     if (existingOrder) {
       return res.status(400).json({
         success: false,
-        message: 'Table already has an active order',
+        message: "Table already has an active order",
         existingOrder: {
           _id: existingOrder._id,
           orderNumber: existingOrder.orderNumber,
-          status: existingOrder.status
-        }
+          status: existingOrder.status,
+        },
       });
     }
 
@@ -68,13 +70,14 @@ const createOrder = async (req, res) => {
     const generateOrderNumber = async () => {
       try {
         const today = new Date();
-        const dateStr = today.getFullYear().toString().slice(-2) + 
-                       String(today.getMonth() + 1).padStart(2, '0') + 
-                       String(today.getDate()).padStart(2, '0');
-        
+        const dateStr =
+          today.getFullYear().toString().slice(-2) +
+          String(today.getMonth() + 1).padStart(2, "0") +
+          String(today.getDate()).padStart(2, "0");
+
         // Find the last order of today
         const lastOrder = await Order.findOne({
-          orderNumber: new RegExp(`^ORD${dateStr}`)
+          orderNumber: new RegExp(`^ORD${dateStr}`),
         }).sort({ orderNumber: -1 });
 
         let sequenceNumber = 1;
@@ -85,9 +88,9 @@ const createOrder = async (req, res) => {
           }
         }
 
-        return `ORD${dateStr}${String(sequenceNumber).padStart(3, '0')}`;
+        return `ORD${dateStr}${String(sequenceNumber).padStart(3, "0")}`;
       } catch (error) {
-        console.error('Error generating order number:', error);
+        console.error("Error generating order number:", error);
         // Fallback to timestamp-based number
         const timestamp = Date.now().toString().slice(-6);
         return `ORD${timestamp}`;
@@ -102,43 +105,46 @@ const createOrder = async (req, res) => {
       table: tableId,
       restaurant: restaurant._id,
       owner: req.user._id,
-      notes: notes || '',
-      items: []
+      notes: notes || "",
+      items: [],
     });
 
     // Update table status to occupied
     await Table.findByIdAndUpdate(tableId, { isOccupied: true });
 
-    // Populate references
-    await order.populate([
-      { path: 'table', select: 'name capacity' },
-      { path: 'restaurant', select: 'name' }
-    ]);
-
     res.status(201).json({
       success: true,
-      message: 'Order created successfully',
+      message: "Order created successfully",
       order: {
         _id: order._id,
         orderNumber: order.orderNumber,
-        table: order.table,
-        restaurant: order.restaurant,
+        table: {
+          _id: table._id,
+          name: table.name,
+          capacity: table.capacity,
+        },
+        restaurant: {
+          _id: restaurant._id,
+          name: restaurant.name,
+        },
         status: order.status,
         totalAmount: order.totalAmount,
         totalItems: order.totalItems,
         notes: order.notes,
         items: order.items,
         orderDate: order.orderDate,
-        createdAt: order.createdAt
-      }
+        createdAt: order.createdAt,
+      },
     });
-
   } catch (error) {
-    console.error('Create order error:', error);
+    console.error("Create order error:", error);
     res.status(500).json({
       success: false,
-      message: 'Server error during order creation',
-      error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
+      message: "Server error during order creation",
+      error:
+        process.env.NODE_ENV === "development"
+          ? error.message
+          : "Internal server error",
     });
   }
 };
@@ -153,8 +159,8 @@ const addItemToOrder = async (req, res) => {
     if (!errors.isEmpty()) {
       return res.status(400).json({
         success: false,
-        message: 'Validation failed',
-        errors: errors.array()
+        message: "Validation failed",
+        errors: errors.array(),
       });
     }
 
@@ -162,44 +168,45 @@ const addItemToOrder = async (req, res) => {
     const { menuItemId, quantity } = req.body;
 
     // Find order and ensure it belongs to the current user
-    const order = await Order.findOne({ 
-      _id: id, 
+    const order = await Order.findOne({
+      _id: id,
       owner: req.user._id,
-      status: { $in: ['pending', 'confirmed'] } // Only allow adding items to pending/confirmed orders
+      status: { $in: ["pending", "confirmed"] }, // Only allow adding items to pending/confirmed orders
     });
 
     if (!order) {
       return res.status(404).json({
         success: false,
-        message: 'Order not found or cannot be modified'
+        message: "Order not found or cannot be modified",
       });
     }
 
     // Verify menu item exists and belongs to user's restaurant
-    const menuItem = await MenuItem.findOne({ 
-      _id: menuItemId, 
+    const menuItem = await MenuItem.findOne({
+      _id: menuItemId,
       owner: req.user._id,
       restaurant: order.restaurant,
-      isAvailable: true
+      isAvailable: true,
     });
 
     if (!menuItem) {
       return res.status(404).json({
         success: false,
-        message: 'Menu item not found or not available'
+        message: "Menu item not found or not available",
       });
     }
 
     // Check if item already exists in order
     const existingItemIndex = order.items.findIndex(
-      item => item.menuItem.toString() === menuItemId
+      (item) => item.menuItem.toString() === menuItemId,
     );
 
     if (existingItemIndex > -1) {
       // Update quantity of existing item
       order.items[existingItemIndex].quantity += parseInt(quantity);
-      order.items[existingItemIndex].subtotal = 
-        order.items[existingItemIndex].price * order.items[existingItemIndex].quantity;
+      order.items[existingItemIndex].subtotal =
+        order.items[existingItemIndex].price *
+        order.items[existingItemIndex].quantity;
     } else {
       // Add new item to order
       order.items.push({
@@ -207,7 +214,7 @@ const addItemToOrder = async (req, res) => {
         item_name: menuItem.item_name,
         price: menuItem.price,
         quantity: parseInt(quantity),
-        subtotal: menuItem.price * parseInt(quantity)
+        subtotal: menuItem.price * parseInt(quantity),
       });
     }
 
@@ -215,14 +222,14 @@ const addItemToOrder = async (req, res) => {
 
     // Populate references
     await order.populate([
-      { path: 'table', select: 'name capacity' },
-      { path: 'restaurant', select: 'name' },
-      { path: 'items.menuItem', select: 'item_name category price' }
+      { path: "table", select: "name capacity" },
+      { path: "restaurant", select: "name" },
+      { path: "items.menuItem", select: "item_name category price" },
     ]);
 
     res.status(200).json({
       success: true,
-      message: 'Item added to order successfully',
+      message: "Item added to order successfully",
       order: {
         _id: order._id,
         orderNumber: order.orderNumber,
@@ -234,16 +241,18 @@ const addItemToOrder = async (req, res) => {
         notes: order.notes,
         items: order.items,
         orderDate: order.orderDate,
-        updatedAt: order.updatedAt
-      }
+        updatedAt: order.updatedAt,
+      },
     });
-
   } catch (error) {
-    console.error('Add item to order error:', error);
+    console.error("Add item to order error:", error);
     res.status(500).json({
       success: false,
-      message: 'Server error while adding item to order',
-      error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
+      message: "Server error while adding item to order",
+      error:
+        process.env.NODE_ENV === "development"
+          ? error.message
+          : "Internal server error",
     });
   }
 };
@@ -258,8 +267,8 @@ const getOrderByTable = async (req, res) => {
     if (!errors.isEmpty()) {
       return res.status(400).json({
         success: false,
-        message: 'Validation failed',
-        errors: errors.array()
+        message: "Validation failed",
+        errors: errors.array(),
       });
     }
 
@@ -269,31 +278,33 @@ const getOrderByTable = async (req, res) => {
     const order = await Order.findOne({
       table: tableId,
       owner: req.user._id,
-      status: { $in: ['pending', 'confirmed', 'preparing', 'ready', 'served'] }
+      status: { $in: ["pending", "confirmed", "preparing", "ready", "served"] },
     }).populate([
-      { path: 'table', select: 'name capacity' },
-      { path: 'restaurant', select: 'name' },
-      { path: 'items.menuItem', select: 'item_name category price' }
+      { path: "table", select: "name capacity" },
+      { path: "restaurant", select: "name" },
+      { path: "items.menuItem", select: "item_name category price" },
     ]);
 
     if (!order) {
       return res.status(404).json({
         success: false,
-        message: 'No active order found for this table'
+        message: "No active order found for this table",
       });
     }
 
     res.status(200).json({
       success: true,
-      order
+      order,
     });
-
   } catch (error) {
-    console.error('Get order by table error:', error);
+    console.error("Get order by table error:", error);
     res.status(500).json({
       success: false,
-      message: 'Server error while fetching order',
-      error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
+      message: "Server error while fetching order",
+      error:
+        process.env.NODE_ENV === "development"
+          ? error.message
+          : "Internal server error",
     });
   }
 };
@@ -308,7 +319,7 @@ const getAllOrders = async (req, res) => {
     if (!restaurant) {
       return res.status(404).json({
         success: false,
-        message: 'Restaurant not found'
+        message: "Restaurant not found",
       });
     }
 
@@ -316,9 +327,9 @@ const getAllOrders = async (req, res) => {
     const { status, date } = req.query;
 
     // Build filter object
-    let filter = { 
-      restaurant: restaurant._id, 
-      owner: req.user._id
+    let filter = {
+      restaurant: restaurant._id,
+      owner: req.user._id,
     };
 
     if (status) {
@@ -335,24 +346,26 @@ const getAllOrders = async (req, res) => {
     // Get orders with populated references
     const orders = await Order.find(filter)
       .populate([
-        { path: 'table', select: 'name capacity' },
-        { path: 'restaurant', select: 'name' },
-        { path: 'items.menuItem', select: 'item_name category price' }
+        { path: "table", select: "name capacity" },
+        { path: "restaurant", select: "name" },
+        { path: "items.menuItem", select: "item_name category price" },
       ])
       .sort({ orderDate: -1 });
 
     res.status(200).json({
       success: true,
       count: orders.length,
-      orders
+      orders,
     });
-
   } catch (error) {
-    console.error('Get all orders error:', error);
+    console.error("Get all orders error:", error);
     res.status(500).json({
       success: false,
-      message: 'Server error while fetching orders',
-      error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
+      message: "Server error while fetching orders",
+      error:
+        process.env.NODE_ENV === "development"
+          ? error.message
+          : "Internal server error",
     });
   }
 };
@@ -367,8 +380,8 @@ const checkout = async (req, res) => {
     if (!errors.isEmpty()) {
       return res.status(400).json({
         success: false,
-        message: 'Validation failed',
-        errors: errors.array()
+        message: "Validation failed",
+        errors: errors.array(),
       });
     }
 
@@ -376,35 +389,36 @@ const checkout = async (req, res) => {
     const { email } = req.body; // Get email from request body
 
     // Find order and ensure it belongs to the current user
-    const order = await Order.findOne({ 
-      _id: id, 
-      owner: req.user._id
+    const order = await Order.findOne({
+      _id: id,
+      owner: req.user._id,
     });
 
     if (!order) {
       return res.status(404).json({
         success: false,
-        message: 'Order not found or you do not have permission to checkout this order'
+        message:
+          "Order not found or you do not have permission to checkout this order",
       });
     }
 
     // Check if order can be checked out
-    if (order.status === 'completed' || order.status === 'cancelled') {
+    if (order.status === "completed" || order.status === "cancelled") {
       return res.status(400).json({
         success: false,
-        message: 'Order has already been completed or cancelled'
+        message: "Order has already been completed or cancelled",
       });
     }
 
     if (order.items.length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'Cannot checkout an empty order'
+        message: "Cannot checkout an empty order",
       });
     }
 
     // Update order status and completion time
-    order.status = 'completed';
+    order.status = "completed";
     order.completedAt = new Date();
     await order.save();
 
@@ -413,9 +427,9 @@ const checkout = async (req, res) => {
 
     // Populate references
     await order.populate([
-      { path: 'table', select: 'name capacity' },
-      { path: 'restaurant', select: 'name' },
-      { path: 'items.menuItem', select: 'item_name category price' }
+      { path: "table", select: "name capacity" },
+      { path: "restaurant", select: "name" },
+      { path: "items.menuItem", select: "item_name category price" },
     ]);
 
     // Send email receipt if email is provided
@@ -423,17 +437,20 @@ const checkout = async (req, res) => {
     if (email) {
       try {
         emailResult = await sendOrderReceipt(order, email);
-        console.log('Email receipt result:', emailResult);
+        console.log("Email receipt result:", emailResult);
       } catch (emailError) {
-        console.error('Email sending failed:', emailError);
+        console.error("Email sending failed:", emailError);
         // Don't fail the checkout if email fails
-        emailResult = { success: false, message: 'Failed to send email receipt' };
+        emailResult = {
+          success: false,
+          message: "Failed to send email receipt",
+        };
       }
     }
 
     res.status(200).json({
       success: true,
-      message: 'Order checked out successfully',
+      message: "Order checked out successfully",
       order: {
         _id: order._id,
         orderNumber: order.orderNumber,
@@ -444,17 +461,19 @@ const checkout = async (req, res) => {
         totalItems: order.totalItems,
         items: order.items,
         orderDate: order.orderDate,
-        completedAt: order.completedAt
+        completedAt: order.completedAt,
       },
-      emailReceipt: email ? emailResult : null
+      emailReceipt: email ? emailResult : null,
     });
-
   } catch (error) {
-    console.error('Checkout order error:', error);
+    console.error("Checkout order error:", error);
     res.status(500).json({
       success: false,
-      message: 'Server error during checkout',
-      error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
+      message: "Server error during checkout",
+      error:
+        process.env.NODE_ENV === "development"
+          ? error.message
+          : "Internal server error",
     });
   }
 };
@@ -469,8 +488,8 @@ const updateOrderStatus = async (req, res) => {
     if (!errors.isEmpty()) {
       return res.status(400).json({
         success: false,
-        message: 'Validation failed',
-        errors: errors.array()
+        message: "Validation failed",
+        errors: errors.array(),
       });
     }
 
@@ -478,15 +497,16 @@ const updateOrderStatus = async (req, res) => {
     const { status } = req.body;
 
     // Find order and ensure it belongs to the current user
-    const order = await Order.findOne({ 
-      _id: id, 
-      owner: req.user._id
+    const order = await Order.findOne({
+      _id: id,
+      owner: req.user._id,
     });
 
     if (!order) {
       return res.status(404).json({
         success: false,
-        message: 'Order not found or you do not have permission to update this order'
+        message:
+          "Order not found or you do not have permission to update this order",
       });
     }
 
@@ -496,13 +516,13 @@ const updateOrderStatus = async (req, res) => {
 
     // Populate references
     await order.populate([
-      { path: 'table', select: 'name capacity' },
-      { path: 'restaurant', select: 'name' }
+      { path: "table", select: "name capacity" },
+      { path: "restaurant", select: "name" },
     ]);
 
     res.status(200).json({
       success: true,
-      message: 'Order status updated successfully',
+      message: "Order status updated successfully",
       order: {
         _id: order._id,
         orderNumber: order.orderNumber,
@@ -510,16 +530,18 @@ const updateOrderStatus = async (req, res) => {
         status: order.status,
         totalAmount: order.totalAmount,
         totalItems: order.totalItems,
-        updatedAt: order.updatedAt
-      }
+        updatedAt: order.updatedAt,
+      },
     });
-
   } catch (error) {
-    console.error('Update order status error:', error);
+    console.error("Update order status error:", error);
     res.status(500).json({
       success: false,
-      message: 'Server error while updating order status',
-      error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
+      message: "Server error while updating order status",
+      error:
+        process.env.NODE_ENV === "development"
+          ? error.message
+          : "Internal server error",
     });
   }
 };
@@ -530,5 +552,5 @@ module.exports = {
   getOrderByTable,
   getAllOrders,
   checkout,
-  updateOrderStatus
+  updateOrderStatus,
 };

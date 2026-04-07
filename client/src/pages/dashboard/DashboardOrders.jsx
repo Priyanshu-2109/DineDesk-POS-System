@@ -45,10 +45,11 @@ const DashboardOrders = () => {
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerMobile, setCustomerMobile] = useState("");
   const [sendBill, setSendBill] = useState(false);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
 
   // Get only occupied tables with orders
   const occupiedTablesWithOrders = tables.filter(
-    (table) => table.status === "occupied" && table.currentOrderId
+    (table) => table.status === "occupied" && table.currentOrderId,
   );
 
   const handleTableClick = (tableId, action = "add") => {
@@ -76,7 +77,7 @@ const DashboardOrders = () => {
 
     if (table.status === "occupied" && table.currentOrderId) {
       setWarningMessage(
-        `Table ${table.name} already has an active order. Adding items will be added to the existing order.`
+        `Table ${table.name} already has an active order. Adding items will be added to the existing order.`,
       );
       setShowWarning(true);
     } else {
@@ -88,7 +89,7 @@ const DashboardOrders = () => {
     const table = tables.find((t) => t.id === tableId);
     if (table.status === "occupied" && table.currentOrderId) {
       setWarningMessage(
-        `Table ${table.name} already has an active order. Adding items will be added to the existing order.`
+        `Table ${table.name} already has an active order. Adding items will be added to the existing order.`,
       );
       setShowWarning(true);
       setSelectedTable(tableId);
@@ -103,10 +104,11 @@ const DashboardOrders = () => {
   };
 
   const addOrder = async () => {
-    if (selectedTable && selectedItems.length > 0) {
+    if (selectedTable && selectedItems.length > 0 && !isSubmittingOrder) {
       const table = tables.find((t) => t.id === selectedTable);
 
       try {
+        setIsSubmittingOrder(true);
         let orderId;
 
         if (table.currentOrderId) {
@@ -117,8 +119,11 @@ const DashboardOrders = () => {
 
         // Add items to order
         for (const item of selectedItems) {
-          for (let i = 0; i < item.qty; i++) {
-            await addItemToOrder(orderId, item.id);
+          let remainingQty = item.qty;
+          while (remainingQty > 0) {
+            const batchQty = Math.min(remainingQty, 50);
+            await addItemToOrder(orderId, item.id, batchQty);
+            remainingQty -= batchQty;
           }
         }
 
@@ -129,6 +134,8 @@ const DashboardOrders = () => {
         setSearchTerm("");
       } catch (error) {
         toast.error(error.message || "Failed to create order");
+      } finally {
+        setIsSubmittingOrder(false);
       }
     }
   };
@@ -144,8 +151,8 @@ const DashboardOrders = () => {
     if (existingItem) {
       setSelectedItems(
         selectedItems.map((item) =>
-          item.id === menuItem.id ? { ...item, qty: item.qty + 1 } : item
-        )
+          item.id === menuItem.id ? { ...item, qty: item.qty + 1 } : item,
+        ),
       );
     } else {
       setSelectedItems([...selectedItems, { ...menuItem, qty: 1 }]);
@@ -163,7 +170,7 @@ const DashboardOrders = () => {
           }
           return item;
         })
-        .filter(Boolean)
+        .filter(Boolean),
     );
   };
 
@@ -186,7 +193,7 @@ const DashboardOrders = () => {
 
   const totalAmount = selectedItems.reduce(
     (total, item) => total + item.price * item.qty,
-    0
+    0,
   );
 
   const toggleTableExpansion = (tableId) => {
@@ -229,7 +236,7 @@ const DashboardOrders = () => {
                 quantity: item.qty,
                 price: item.price,
                 total: (item.price * item.qty).toFixed(2),
-              }))
+              })),
             ),
             subtotal: tableTotal,
             tax: (tableTotal * 0.05).toFixed(2), // 5% tax
@@ -414,13 +421,13 @@ const DashboardOrders = () => {
                                     {tableOrders.reduce(
                                       (total, order) =>
                                         total + order.items.length,
-                                      0
+                                      0,
                                     )}{" "}
                                     item
                                     {tableOrders.reduce(
                                       (total, order) =>
                                         total + order.items.length,
-                                      0
+                                      0,
                                     ) !== 1
                                       ? "s"
                                       : ""}
@@ -460,7 +467,7 @@ const DashboardOrders = () => {
                                       </h4>
                                       <div className="text-sm text-gray-500">
                                         {new Date(
-                                          order.createdAt
+                                          order.createdAt,
                                         ).toLocaleTimeString()}
                                       </div>
                                     </div>
@@ -541,6 +548,7 @@ const DashboardOrders = () => {
           <Modal
             isOpen={showAddOrder}
             onClose={() => {
+              if (isSubmittingOrder) return;
               setShowAddOrder(false);
               setSelectedTable("");
               setSelectedItems([]);
@@ -600,7 +608,7 @@ const DashboardOrders = () => {
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 pb-2">
                       {filteredMenu.map((item) => {
                         const selectedItem = selectedItems.find(
-                          (si) => si.id === item.id
+                          (si) => si.id === item.id,
                         );
                         const quantity = selectedItem?.qty || 0;
                         const isOutOfStock = !item.available;
@@ -744,14 +752,21 @@ const DashboardOrders = () => {
                       {/* Create Order Button */}
                       <Button
                         onClick={addOrder}
-                        disabled={!selectedTable || selectedItems.length === 0}
+                        loading={isSubmittingOrder}
+                        disabled={
+                          !selectedTable ||
+                          selectedItems.length === 0 ||
+                          isSubmittingOrder
+                        }
                         className="w-full py-2 sm:py-2.5 text-xs sm:text-sm font-semibold bg-gradient-to-r from-[#cc6600] to-[#b35500] hover:from-[#b35500] hover:to-[#a04000] active:scale-95 shadow-md hover:shadow-lg transition-all flex-shrink-0"
                       >
-                        {selectedTable &&
-                        tables.find((t) => t.id === selectedTable)?.status ===
-                          "occupied"
-                          ? "Add to Order"
-                          : "Create Order"}
+                        {isSubmittingOrder
+                          ? "Processing..."
+                          : selectedTable &&
+                              tables.find((t) => t.id === selectedTable)
+                                ?.status === "occupied"
+                            ? "Add to Order"
+                            : "Create Order"}
                       </Button>
                     </div>
                   ) : (
@@ -823,7 +838,7 @@ const DashboardOrders = () => {
                               <ShoppingCart className="h-2.5 w-2.5 sm:h-3 sm:w-3 inline mr-0.5 sm:mr-1" />
                               {tableOrders.reduce(
                                 (total, order) => total + order.items.length,
-                                0
+                                0,
                               )}{" "}
                               Items
                             </div>
@@ -871,7 +886,7 @@ const DashboardOrders = () => {
                                   </div>
                                 </div>
                               </div>
-                            ))
+                            )),
                           )}
                         </div>
                       </div>
@@ -976,7 +991,7 @@ const DashboardOrders = () => {
                                   ₹{(item.price * item.qty).toFixed(2)}
                                 </span>
                               </div>
-                            ))
+                            )),
                           )}
                         </div>
                       </div>
